@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super Mario Bros. &mdash; all eight worlds</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #000;
+    overflow: hidden;
+  }
+  #wrap {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #screen {
+    image-rendering: pixelated;
+    image-rendering: -moz-crisp-edges;
+    image-rendering: crisp-edges;
+    background: #000;
+    outline: none;
+  }
+  #help {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 4px;
+    text-align: center;
+    color: #4a4a4a;
+    font: 12px/1.4 monospace;
+    pointer-events: none;
+    user-select: none;
+  }
+  #help b { color: #8a8a8a; font-weight: normal; }
+  /* The on-screen pad owns the bottom of the screen when it is showing, so the
+     keyboard hints would sit underneath it. */
+  body.smb-touch #help { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="screen" width="256" height="240" tabindex="0"></canvas>
+</div>
+<div id="help">
+  <b>&larr; &rarr;</b> move &nbsp;&middot;&nbsp;
+  <b>Z / X / Space</b> jump &nbsp;&middot;&nbsp;
+  <b>C / Shift</b> run &nbsp;&middot;&nbsp;
+  <b>&darr;</b> duck &nbsp;&middot;&nbsp;
+  <b>Enter</b> start / pause &nbsp;&middot;&nbsp;
+  <b>M</b> sound &nbsp;&middot;&nbsp;
+  <b>T</b> touch buttons
+</div>
+
+<script src="js/tiles.js"></script>
+<script src="js/art2.js"></script>
+<script src="js/art3.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/sprites2.js"></script>
+<script src="js/sprites3.js"></script>
+<script src="js/areas.js"></script>
+<script src="js/level.js"></script>
+<script src="js/player.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/entities2.js"></script>
+<script src="js/render.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/game.js"></script>
+<script src="js/touch.js"></script>
+
+<script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('screen');
+
+  SMB.buildArt();
+  SMB.buildSprites();
+  SMB.buildSprites2();      // js/sprites2.js -> the 1-2/1-3/1-4 sprite art
+  SMB.buildAreaArt();      // js/areas.js + js/art2.js -> one tile set per area kind
+  SMB.R.init(canvas);
+  SMB.showTitle();
+
+  // ------------------------------------------------------------- controls ---
+  // The NES pad has four directions plus A (jump) and B (run / hold to keep
+  // shooting fire).  The keyboard mirrors that mapping.
+  var inp = { left: false, right: false, down: false, a: false, b: false };
+  // Harness hook, the same job SMB.debugLoad does: it lets a headless run reach
+  // the one input object the keyboard and the touch pad both write into.
+  SMB.__input = inp;
+
+  var KEYS = {
+    ArrowLeft: 'left', KeyA: 'left',
+    ArrowRight: 'right', KeyD: 'right',
+    ArrowDown: 'down', KeyS: 'down',
+    KeyZ: 'a', KeyX: 'a', Space: 'a',
+    KeyC: 'b', ShiftLeft: 'b', ShiftRight: 'b'
+  };
+
+  // Arrows, space and Enter all have browser defaults we do not want.
+  var SWALLOW = {
+    ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, Space: 1, Enter: 1
+  };
+
+  function audioWake() {
+    // Browsers only allow an AudioContext once the user has interacted.
+    SMB.AUD.init();
+  }
+
+  function setMuted(m) {
+    SMB.AUD.setMuted(m);
+    SMB.G.muted = m;
+    if (SMB.TOUCH && SMB.TOUCH.setMuteLabel) SMB.TOUCH.setMuteLabel(m);
+  }
+
+  // Enter, the START button and a tap on the picture all do the same thing.
+  function startOrPause() {
+    if (SMB.G.mode === 'title' || SMB.G.mode === 'over') SMB.startGame();
+    else SMB.togglePause();
+  }
+
+  document.addEventListener('keydown', function (ev) {
+    if (SWALLOW[ev.code]) ev.preventDefault();
+    audioWake();
+
+    var slot = KEYS[ev.code];
+    if (slot) {
+      inp[slot] = true;
+      return;
+    }
+
+    if (ev.repeat) return;
+
+    if (ev.code === 'Enter') { startOrPause(); return; }
+    if (ev.code === 'KeyM') setMuted(!SMB.G.muted);
+    // Let a keyboard-only machine borrow the touch pad, and vice versa.
+    if (ev.code === 'KeyT' && SMB.TOUCH) SMB.TOUCH.toggle();
+  });
+
+  document.addEventListener('keyup', function (ev) {
+    var slot = KEYS[ev.code];
+    if (slot) inp[slot] = false;
+  });
+
+  // Dropping focus must not leave a key held down.
+  window.addEventListener('blur', function () {
+    inp.left = inp.right = inp.down = inp.a = inp.b = false;
+  });
+
+  window.addEventListener('resize', function () { SMB.R.fit(); });
+
+  // ---------------------------------------------------------- touch pad ---
+  // Built only when the device really has a touch screen; the keyboard above is
+  // unaffected either way, and js/touch.js writes into this same inp object.
+  SMB.TOUCH.init({
+    input: inp,
+    hooks: { onPress: audioWake, onStart: startOrPause, onMute: function () { setMuted(!SMB.G.muted); } }
+  });
+
+  // ------------------------------------------------------------ main loop ---
+  // Fixed 60 Hz simulation (the NES runs one game step per frame) presented at
+  // the display's refresh rate.
+  var STEP = 1000 / 60;
+  var acc = 0, last = null;
+
+  // A throw anywhere inside stepGame or draw would stop the animation loop and
+  // freeze the screen with no clue as to why.  Guard both halves of a frame:
+  // log to the console, keep a list on window.__frameErrors, and put the first
+  // message on screen so a bad frame can never freeze the game silently.
+  var frameErrors = [];
+  window.__frameErrors = frameErrors;
+  function reportFrameError(where, err) {
+    frameErrors.push(where + ': ' + (err && err.message ? err.message : err));
+    console.error('frame ' + where + ':', err);
+    if (frameErrors.length === 1 || frameErrors.length === 60) {
+      var box = document.getElementById('frameError');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'frameError';
+        box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;background:#a00000;'
+          + 'color:#fff;font:12px monospace;padding:4px 8px;z-index:50';
+        document.body.appendChild(box);
+      }
+      box.textContent = 'GAME FRAME ERROR (' + frameErrors.length + '): ' + frameErrors[0];
+    }
+  }
+
+  function frame(now) {
+    if (last === null) last = now;
+    var dt = now - last;
+    last = now;
+    if (dt > 250) dt = STEP;          // a long stall is skipped, not caught up
+
+    acc += dt;
+    var guard = 0;
+    while (acc >= STEP && guard++ < 8) {
+      try {
+        SMB.stepGame(inp);
+      } catch (err) {
+        reportFrameError('step', err);
+      }
+      acc -= STEP;
+    }
+
+    try {
+      SMB.R.draw(SMB.G);
+    } catch (err) {
+      reportFrameError('draw', err);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

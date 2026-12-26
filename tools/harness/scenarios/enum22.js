@@ -1,0 +1,11 @@
+SMB.buildArt();
+var a = SMB.AREAS['2-2'];
+say('2-2 enemies: ' + JSON.stringify(a.enemies));
+say('2-2 warps: ' + JSON.stringify(a.warps));
+say('2-2 holes: ' + JSON.stringify(a.holes));
+say('2-2 pipes: ' + JSON.stringify(a.pipes));
+say('2-2 sidePipes: ' + JSON.stringify(a.sidePipes));
+say('2-2 startX/Y: ' + a.startX + ',' + a.startY + ' entranceCtrl=' + a.entranceCtrl + ' autoWalk=' + a.autoWalk);
+var b = SMB.AREAS['7-2'];
+say('7-2 enemies: ' + JSON.stringify(b.enemies));
+say('DONE');

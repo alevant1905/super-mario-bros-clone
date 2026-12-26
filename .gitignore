@@ -1,0 +1,14 @@
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+
+# Research material (ROM disassembly, reference maps) - not needed to play or
+# build the game, and not appropriate to republish.
+.smb_research/
+
+# Local backups and logs
+.backup/
+chrome_err.log
